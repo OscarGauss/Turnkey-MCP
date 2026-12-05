@@ -22,7 +22,7 @@ MCP client ──HTTPS──▶ /mcp (Streamable HTTP, OAuth 2.1) ──▶  in-
 
 Tool calls answer from an in-memory snapshot. Nothing scans on a schedule: a tool call starts a scan when the snapshot is missing or older than `SNAPSHOT_MAX_AGE_HOURS`, and answers from the snapshot it has meanwhile. The first scan after a start reads everything; the next ones are incremental: an org whose latest activity has not changed costs one request, and the others only read what is new since their last read.
 
-Turnkey rate-limits per organization, so the scanner shares that quota with your production services. It sends one request at a time by default, at most `SCAN_MAX_REQUESTS_PER_SECOND`, and the first rate limit (`Resource exhausted`) ends the scan. A new one starts on the next tool call at least 15 minutes later; orgs read before the stop are not read again.
+Turnkey rate-limits per organization, so the scanner shares that quota with your production services. It sends one request at a time by default, at most `SCAN_MAX_REQUESTS_PER_SECOND`, and the first rate limit (`Resource exhausted`) ends the scan. A new one starts on the next tool call at least 15 minutes later; the orgs read before the stop cost it one request each, unless they have new activity.
 
 ## Tools
 
