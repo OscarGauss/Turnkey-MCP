@@ -6,7 +6,7 @@ import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from "@modelconte
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { config } from "./config.js";
 import { createServer } from "./server.js";
-import { getProgress, getSnapshot, RETRY_AFTER_FAILURE_MINUTES, startScan } from "./scan.js";
+import { getProgress, getSnapshot } from "./scan.js";
 import { loginRouter, mcpUrl, provider } from "./oauth.js";
 
 const app = express();
@@ -62,17 +62,6 @@ app.get("/health", (_req, res) => {
   res.json({ ok: true, snapshot: getSnapshot()?.finishedAt ?? null, scan: { running: p.running, phase: p.phase, done: p.done, total: p.total } });
 });
 
-// A failed scan leaves the tools without data, so it is retried sooner than the regular interval.
-function scheduleScans() {
-  startScan()
-    .then(
-      () => config.scanIntervalMinutes,
-      () => RETRY_AFTER_FAILURE_MINUTES,
-    )
-    .then((minutes) => setTimeout(scheduleScans, minutes * 60_000).unref());
-}
-
 app.listen(config.port, () => {
   console.log(`[http] Turnkey read-only MCP listening on :${config.port} (MCP endpoint ${mcpUrl.href})`);
-  scheduleScans();
 });

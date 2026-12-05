@@ -17,10 +17,12 @@ It only calls Turnkey **query** endpoints (`/public/v1/query/*`). There is no co
 ```
 MCP client ──HTTPS──▶ /mcp (Streamable HTTP, OAuth 2.1) ──▶  in-memory snapshot
                                                                ▲
-                            background scanner (every 6 hours) ┘──▶ Turnkey query API
+                        on-demand, incremental scanner ────────┘──▶ Turnkey query API
 ```
 
-Scanning a large organization takes many API calls, so a background job builds a snapshot at startup and refreshes it periodically. Tool calls answer instantly from that snapshot. Turnkey rate-limits per organization, so the scanner shares that quota with your production services: it sends one request at a time by default, at most `SCAN_MAX_REQUESTS_PER_SECOND`, and pauses for a minute whenever Turnkey answers `429`.
+Tool calls answer from an in-memory snapshot. Nothing scans on a schedule: a tool call starts a scan when the snapshot is missing or older than `SNAPSHOT_MAX_AGE_HOURS`, and answers from the snapshot it has meanwhile. The first scan after a start reads everything; the next ones are incremental: an org whose latest activity has not changed costs one request, and the others only read what is new since their last read.
+
+Turnkey rate-limits per organization, so the scanner shares that quota with your production services. It sends one request at a time by default, at most `SCAN_MAX_REQUESTS_PER_SECOND`, and the first rate limit (`Resource exhausted`) ends the scan. A new one starts on the next tool call at least 15 minutes later; orgs read before the stop are not read again.
 
 ## Tools
 
@@ -32,7 +34,7 @@ Scanning a large organization takes many API calls, so a background job builds a
 | `wallet_distribution` | Wallets and accounts per sub-org (avg, median, p90, max, histogram), accounts by address format. |
 | `signature_stats` | Signatures per month and last 30 days, split mainnet / testnet / unknown, by type and by network. |
 | `active_sub_orgs` | Sub-orgs with any activity, and with at least one signature, in the last N days. |
-| `refresh_data` | Reports scan progress; starts a new scan only if the last one began 60+ minutes ago (5 after a failure). |
+| `refresh_data` | Reports scan progress; starts a new scan only if the last one began 60+ minutes ago (15 after a failure). |
 
 ---
 
@@ -67,9 +69,9 @@ openssl rand -hex 32   # paste as MCP_AUTH_TOKEN
 | `PORT` | | Default `3000` |
 | `TRUST_PROXY` | | Reverse proxies in front of the app. Default `1`; `0` if clients connect directly |
 | `SCAN_WINDOW_DAYS` | | Signing history kept in memory. Default `180` |
-| `SCAN_INTERVAL_MINUTES` | | Background refresh. Default `360` (6 hours) |
+| `SNAPSHOT_MAX_AGE_HOURS` | | Age at which a tool call starts a new scan. Default `24` |
 | `SCAN_CONCURRENCY` | | Turnkey requests in flight. Default `1`. Turnkey rate-limits per organization, so the scan shares its quota with your production services; raise it with care |
-| `SCAN_MAX_REQUESTS_PER_SECOND` | | Cap on request starts per second. Default `4` |
+| `SCAN_MAX_REQUESTS_PER_SECOND` | | Cap on request starts per second. Default `1` |
 | `TESTNET_CHAIN_IDS` / `MAINNET_CHAIN_IDS` | | Extra EVM chain IDs to classify, comma-separated |
 
 ## 3. Run
@@ -140,8 +142,8 @@ All months are UTC.
 
 ## Troubleshooting
 
-- `/health` shows `phase: "failed"`: check the organization ID and API key; the `refresh_data` tool shows `last_error`. A failed scan is retried every 5 minutes.
-- Rate-limit errors (`429 Resource exhausted`): the scanner pauses for a minute on each one; if they persist, lower `SCAN_CONCURRENCY` or raise `SCAN_INTERVAL_MINUTES`.
+- `/health` shows `phase: "failed"`: check the organization ID and API key; the `refresh_data` tool shows `last_error`. The next tool call at least 15 minutes after the failure starts a new scan.
+- `last_error` names a Turnkey rate limit: the scan stopped to leave the quota to production. If it keeps happening, lower `SCAN_MAX_REQUESTS_PER_SECOND` or raise `SNAPSHOT_MAX_AGE_HOURS`.
 - 401 from `/mcp`: the bearer token doesn't match `MCP_AUTH_TOKEN`, or the OAuth token expired and the client didn't refresh it (reconnect it).
 - OAuth sign-in fails or redirects to the wrong host: `PUBLIC_URL` must be the exact public HTTPS address clients use.
 

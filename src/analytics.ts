@@ -1,5 +1,6 @@
 // Pure functions that turn a Snapshot into the numbers people ask for.
 
+import { config } from "./config.js";
 import type { Snapshot } from "./scan.js";
 
 const DAY = 86_400_000;
@@ -32,7 +33,7 @@ export function freshness(s: Snapshot) {
     data_as_of: s.finishedAt,
     scan_window_days: s.windowDays,
     orgs_with_errors: s.errors,
-    note: "Snapshot from the background scanner, which refreshes on a fixed schedule. refresh_data starts a new scan only if this one is at least an hour old.",
+    note: `Snapshot built on demand: a tool call starts a new scan once it is older than ${config.snapshotMaxAgeHours} hours, refresh_data once it is an hour old. A scan stops at Turnkey's first rate limit, which production shares.`,
   };
 }
 

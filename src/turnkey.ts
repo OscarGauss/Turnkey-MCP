@@ -24,14 +24,16 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type SignedRequest = Awaited<ReturnType<typeof client.stampGetWallets>>;
 
-// The rate limit belongs to the Turnkey organization, so it is shared with the production
-// services that use it. A 429 pauses every request of the scanner, not just the one that got it,
-// for as long as Turnkey asks ("please wait a minute").
-const RATE_LIMIT_PAUSE_MS = 60_000;
-let pausedUntil = 0;
-
-async function waitForRateLimit() {
-  while (Date.now() < pausedUntil) await sleep(pausedUntil - Date.now());
+/**
+ * Turnkey's rate limit belongs to the organization, so it is shared with the production services
+ * that sign through it. The scanner gives way: the first rate limit ends the scan, and nothing
+ * retries it until someone asks for data again.
+ */
+export class RateLimitedError extends Error {
+  constructor(label: string, message: string) {
+    super(`${label}: ${message}`);
+    this.name = "RateLimitedError";
+  }
 }
 
 // Requests start at most SCAN_MAX_REQUESTS_PER_SECOND apart, however many are in flight.
@@ -39,12 +41,10 @@ const minGapMs = 1000 / config.scanMaxRequestsPerSecond;
 let nextStartAt = 0;
 
 async function throttle() {
-  await waitForRateLimit();
   const t = Date.now();
   const at = Math.max(t, nextStartAt);
   nextStartAt = at + minGapMs;
   if (at > t) await sleep(at - t);
-  await waitForRateLimit();
 }
 
 // @turnkey/http sends through node-fetch 2, which fails reading Turnkey's responses on some
@@ -73,7 +73,7 @@ async function send<T>(signed: Promise<SignedRequest>): Promise<T> {
   return JSON.parse(text) as T;
 }
 
-/** Retries rate limits (after a scanner-wide pause) and transient errors (with exponential backoff). */
+/** Retries transient errors with exponential backoff; a rate limit throws {@link RateLimitedError} at once. */
 async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
   let delay = 500;
   for (let attempt = 1; ; attempt++) {
@@ -83,11 +83,8 @@ async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
       const msg = String(err?.message ?? err);
       const rateLimited = /^429 |rate.?limit|too many|resource exhausted/i.test(msg);
       const transient = /^50[0-4] |timeout|aborted|premature close|ECONNRESET|fetch failed/i.test(msg);
-      if ((!rateLimited && !transient) || attempt >= 6) throw new Error(`${label}: ${msg}`);
-      if (rateLimited) {
-        pausedUntil = Math.max(pausedUntil, Date.now() + RATE_LIMIT_PAUSE_MS);
-        continue; // send() waits out the pause
-      }
+      if (rateLimited) throw new RateLimitedError(label, msg);
+      if (!transient || attempt >= 6) throw new Error(`${label}: ${msg}`);
       await sleep(delay + Math.random() * 250);
       delay *= 2;
     }
@@ -200,10 +197,16 @@ export async function mapLimit<T, R>(
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
+  let failed = false;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
+    while (next < items.length && !failed) {
       const i = next++;
-      results[i] = await fn(items[i], i);
+      try {
+        results[i] = await fn(items[i], i);
+      } catch (err) {
+        failed = true; // the other workers stop at their next item
+        throw err;
+      }
     }
   });
   await Promise.all(workers);

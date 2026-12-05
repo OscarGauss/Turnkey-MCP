@@ -64,10 +64,11 @@ export const config = {
 
   // Scanner
   scanWindowDays: num("SCAN_WINDOW_DAYS", 180),
-  scanIntervalMinutes: num("SCAN_INTERVAL_MINUTES", 360),
+  // A tool call older than this starts a scan; nothing scans on a schedule.
+  snapshotMaxAgeHours: num("SNAPSHOT_MAX_AGE_HOURS", 24),
   // Turnkey's rate limit is shared with every other client of the same organization.
   scanConcurrency: num("SCAN_CONCURRENCY", 1),
-  scanMaxRequestsPerSecond: num("SCAN_MAX_REQUESTS_PER_SECOND", 4),
+  scanMaxRequestsPerSecond: num("SCAN_MAX_REQUESTS_PER_SECOND", 1),
   maxSubOrgs: num("MAX_SUB_ORGS", 20000),
 
   // Network classification overrides (EVM chain IDs)

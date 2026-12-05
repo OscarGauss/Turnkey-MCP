@@ -15,8 +15,8 @@ function notReady() {
   return json({
     status: failed ? "failed" : "scanning",
     message: failed
-      ? "The scan of your Turnkey organization failed. Check last_error (API key, organization ID, network). It retries on its own every few minutes; refresh_data shows its progress."
-      : "The first scan of your Turnkey organization is still running. Try again in a minute.",
+      ? "The scan of your Turnkey organization failed. Check last_error (API key, organization ID, network, rate limit). The next tool call 15 minutes after the failure starts a new one; refresh_data shows its progress."
+      : "The scan of your Turnkey organization is still running. Try again in a minute.",
     progress: `${p.done}/${p.total || "?"} organizations (${p.phase})`,
     last_error: p.lastError,
   });
@@ -112,7 +112,7 @@ export function createServer(): McpServer {
     {
       title: "Refresh / scan status",
       description:
-        "Reports scan progress and starts a new scan of the Turnkey organization when the last one began at least 60 minutes ago (5 minutes after a failed scan). Scans share Turnkey's rate limit with production, so the snapshot is usually what to answer from.",
+        "Reports scan progress and starts a new scan of the Turnkey organization when the last one began at least 60 minutes ago (15 minutes after a failed scan). Scans share Turnkey's rate limit with production and stop at its first rate limit, so the snapshot is usually what to answer from.",
       inputSchema: { wait_seconds: z.number().int().min(0).max(50).default(40) },
       annotations: { ...READ_ONLY, idempotentHint: false },
     },
