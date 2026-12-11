@@ -36,6 +36,18 @@ Turnkey rate-limits per organization, so the scanner shares that quota with your
 | `active_sub_orgs` | Sub-orgs with any activity, and with at least one signature, in the last N days. |
 | `refresh_data` | Reports scan progress; starts a new scan only if the last one began 60+ minutes ago (15 after a failure). |
 
+These read one sub-org live instead of the snapshot, a few requests each through the same throttle:
+
+| Tool | What it returns |
+|---|---|
+| `find_sub_org` | Sub-orgs matching a wallet address, name, email, public key or passkey credential id. |
+| `sub_org_overview` | Root quorum; each user's passkeys (provider from the AAGUID, whether it syncs, the origin it was created on), API keys, OAuth providers and email; policies; wallets and their addresses. |
+| `recovery_report` | For up to 10 sub-orgs: recoverable (synced passkey, email, OAuth, a second device), only a passkey that lives on one device, or no recovery. |
+| `sub_org_activities` | Latest activities, newest first, with votes and failures; optionally only some types. |
+| `activity` | One activity with intent, result and votes; a passkey it registers is decoded. |
+
+`npm test` builds and runs the unit tests in `tests/`.
+
 ---
 
 ## 1. Create a dedicated, non-root Turnkey user

@@ -212,3 +212,61 @@ export async function mapLimit<T, R>(
   await Promise.all(workers);
   return results;
 }
+
+// ── Live reads for one sub-org: each is one request through the same throttle and retries. ──
+
+export type Organization = Awaited<ReturnType<typeof client.getOrganization>>["organizationData"];
+
+export async function getOrganization(organizationId: string): Promise<Organization> {
+  const res = await withRetry(
+    () => send<Awaited<ReturnType<typeof client.getOrganization>>>(client.stampGetOrganization({ organizationId })),
+    `get_organization ${organizationId}`,
+  );
+  return res.organizationData;
+}
+
+export async function getActivity(organizationId: string, activityId: string): Promise<Activity> {
+  const res = await withRetry(
+    () => send<Awaited<ReturnType<typeof client.getActivity>>>(client.stampGetActivity({ organizationId, activityId })),
+    `get_activity ${activityId}`,
+  );
+  return res.activity;
+}
+
+/** One page of a sub-org's activities, newest first, optionally of some types only. */
+export async function getActivitiesPage(
+  organizationId: string,
+  opts: { types?: ActivityType[]; limit?: number } = {},
+): Promise<Activity[]> {
+  const res = await withRetry(
+    () =>
+      send<Awaited<ReturnType<typeof client.getActivities>>>(
+        client.stampGetActivities({
+          organizationId,
+          ...(opts.types ? { filterByType: opts.types } : {}),
+          paginationOptions: { limit: String(Math.min(opts.limit ?? PAGE, PAGE)) },
+        }),
+      ),
+    `list_activities ${organizationId}`,
+  );
+  return (res.activities ?? []).sort((a, b) => tsMs(b.createdAt) - tsMs(a.createdAt));
+}
+
+export type SubOrgFilter = "NAME" | "EMAIL" | "PUBLIC_KEY" | "CREDENTIAL_ID" | "WALLET_ACCOUNT_ADDRESS";
+
+/** The parent's sub-orgs matching one filter, at most one page. */
+export async function findSubOrgIds(filterType: SubOrgFilter, filterValue: string): Promise<string[]> {
+  const res = await withRetry(
+    () =>
+      send<Awaited<ReturnType<typeof client.getSubOrgIds>>>(
+        client.stampGetSubOrgIds({
+          organizationId: config.organizationId,
+          filterType,
+          filterValue,
+          paginationOptions: { limit: String(PAGE) },
+        }),
+      ),
+    `find_suborgs ${filterType}`,
+  );
+  return res.organizationIds ?? [];
+}
